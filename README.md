@@ -6,7 +6,9 @@ deposits (leeggoed) and the payment split (Bancontact / Edenred /
 Sodexo-Pluxee meal vouchers).
 
 Built and battle-tested on roughly 200 real household receipts
-(2022-2026, paper tickets and digital PDFs) feeding a personal
+(2022-2026, paper tickets and digital PDFs). The text parser reconciles
+32 of 33 digital PDFs exactly; the one invoice-format receipt (prices
+excluding VAT) lands within 76 cents due to per-category VAT rounding feeding a personal
 price/promo tracking spreadsheet.
 
 ## Why this exists
@@ -34,13 +36,14 @@ accepted.
 ## Usage
 
 ```python
-from parser import Receipt, Line
+from parser import parse_receipt_text
 
-receipt = Receipt(date="2026-01-01", time="10:00", store="CADI GENT",
-                  goods_total=100.0, payable=97.0)
-receipt.lines = [Line("A", "1", "Item", 1, "pcs", 100.0, 100.0),
-                 Line("A", "1155", "Bon 3%", 1, "pcs", -3.0, -3.0)]
+# Text layer of a digital receipt, e.g. `pdftotext -layout receipt.pdf -`
+receipt = parse_receipt_text(open("receipt.txt").read())
 assert receipt.reconciles()
+print(receipt.date, receipt.payable, receipt.payments)
+for line in receipt.lines:
+    print(line.article, line.description, line.quantity, line.net)
 ```
 
 Run the tests with `python -m pytest`.
