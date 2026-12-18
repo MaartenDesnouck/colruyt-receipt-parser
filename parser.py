@@ -66,9 +66,127 @@ class Receipt:
 
 def to_incl_vat(amount: float, vat_code: str) -> float:
     """Convert an ex-VAT invoice-format amount to incl. VAT."""
-    return round(amount * (1 + VAT_RATES.get(vat_code, 0.0)), 2)
+    return round(amount * (1 + VAT_RATES.get(vat_code, 0.0)), 4)
 
 MONEY = r"-?\d+[.,]\d{2}"
 
 def parse_money(text: str) -> float:
     return float(text.replace(".", "").replace(",", ".")) if text.count(",") else float(text)
+
+ITEM_RE = re.compile(
+    r"^([ACEF])\s+(\d+)\s+(.+?)\s{2,}"
+    r"(?:(-?\d+[.,]\d{2})\s+)?"                # optional leeggoed column
+    r"(\d+(?:[.,]\d+)?)(kg)?\s+"               # quantity (+kg for weight items)
+    r"(-?\d+[.,]\d{2,3})\s+"                   # unit price (2-3 decimals)
+    r"(-?\d+[.,]\d{2})\s*$"                    # line total
+)
+COUPON_RE = re.compile(
+    r"^(?:([ACEF])\s+)?Korting bon\s+(B\d+)\s+([\d.,]+%)\s+(-[\d.,]+)\s*$")
+BENEFIT_RE = re.compile(r"Hoeveelheidsvoordeel toegekend:\s*€?\s*([\d.,]+)")
+PROMO_RE = re.compile(
+    r"^(?:([ACEF])\s+)?(.+?)\s+(B\d+)\s+([\d.,]+%)\s+(-[\d.,]+)\s*$")
+GENERAL_BON_RE = re.compile(
+    r"^(?:Uw )?([Kk]orting .+?)\s+(\d+)\s+(\d+)\s+(-[\d.,]+)\s+(-[\d.,]+)\s*$")
+PLAIN_DISCOUNT_RE = re.compile(r"KORTING\s+([\d.,]+%)\s+(-[\d.,]+)\s*$")
+DATE_RE = re.compile(r"(\d{2})/(\d{2})/(\d{4})\s+(\d{2}:\d{2})")
+TOTALS_RE = re.compile(
+    r"€\s*([\d.,]+)\s+€\s*([\d.,]+)\s+€\s*(-?[\d.,]+)\s+€\s*(-?[\d.,]+)")
+PAYMENT_RE = re.compile(
+    r"(BANCONTACT|EMCHE EDENRED|PLUXEE / SODEXO|CONTANT|CASH)\s+€\s*(-?[\d.,]+)")
+
+def _num(text: str) -> float:
+    return float(text.replace(".", "").replace(",", ".")) \
+        if text.count(",") == 1 and text.rsplit(",", 1)[1].__len__() != 3 \
+        or text.count(".") else float(text.replace(",", "."))
+
+def parse_receipt_text(text: str) -> Receipt:
+    """Parse the text layer of a digital Colruyt receipt (pdftotext -layout)
+    or equivalent OCR output."""
+    receipt = Receipt(date="", time="", store="")
+    last_line = None
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        stripped = line.strip()
+        if not stripped:
+            continue
+        m = DATE_RE.search(line)
+        if m and not receipt.date:
+            receipt.date = f"{m.group(3)}-{m.group(2)}-{m.group(1)}"
+            receipt.time = m.group(4)
+            continue
+        if stripped.startswith("CADI ") and not receipt.store:
+            receipt.store = stripped
+            continue
+        m = ITEM_RE.match(stripped)
+        if m:
+            vat, article, desc, leeggoed, qty, kg, unit_price, total = m.groups()
+            last_line = Line(
+                vat_code=vat, article=article, description=desc.strip(),
+                quantity=_num(qty), unit="kg" if kg else "pcs",
+                unit_price=_num(unit_price), line_total=_num(total))
+            receipt.lines.append(last_line)
+            if leeggoed:
+                receipt.deposits = round(receipt.deposits + _num(leeggoed), 2)
+            continue
+        m = COUPON_RE.match(stripped)
+        if m:
+            _vat, bon, pct, amount = m.groups()
+            discount = abs(_num(amount))
+            if last_line is not None and last_line.discount == 0:
+                last_line.discount = discount
+                last_line.promo = f"Korting bon {bon} {pct}"
+            else:
+                # General coupon with no article: pseudo-line so the
+                # net sum reconciles to the amount payable.
+                receipt.lines.append(Line(
+                    "A", bon, f"Korting bon {bon} {pct}", 1, "pcs",
+                    -discount, -discount))
+            continue
+        m = PROMO_RE.match(stripped)
+        if m:
+            vat, label, bon, pct, amount = m.groups()
+            discount = abs(_num(amount))
+            receipt.lines.append(Line(
+                vat or "A", bon, f"{label.strip()} {bon} {pct}", 1, "pcs",
+                -discount, -discount))
+            continue
+        m = GENERAL_BON_RE.match(stripped)
+        if m:
+            label, bon, _qty, _unit, total = m.groups()
+            receipt.lines.append(Line(
+                "A", bon, f"{label} {bon}", 1, "pcs",
+                _num(total), _num(total)))
+            continue
+        m = BENEFIT_RE.search(stripped)
+        if m and last_line is not None:
+            # Already included in the unit price: metadata only.
+            note = f"Hoeveelheidsvoordeel {m.group(1)} (in prijs verrekend)"
+            last_line.promo = f"{last_line.promo}; {note}" if last_line.promo else note
+            continue
+        m = PLAIN_DISCOUNT_RE.search(stripped)
+        if m and last_line is not None:
+            last_line.discount = abs(_num(m.group(2)))
+            last_line.promo = f"KORTING {m.group(1)}"
+            continue
+        if "TOTAAL GOEDEREN" in line or "TE BETALEN" in line:
+            continue
+        m = TOTALS_RE.search(line)
+        if m:
+            _food, goods, deposits, payable = m.groups()
+            receipt.goods_total = _num(goods)
+            receipt.deposits = _num(deposits)
+            receipt.payable = _num(payable)
+            continue
+        m = PAYMENT_RE.search(line)
+        if m:
+            key = {"BANCONTACT": "bancontact", "EMCHE EDENRED": "edenred",
+                   "PLUXEE / SODEXO": "pluxee_sodexo",
+                   "CONTANT": "cash", "CASH": "cash"}[m.group(1)]
+            receipt.payments[key] = _num(m.group(2))
+    if "EXC EUR" in text:
+        # Invoice-format receipt: printed prices exclude VAT.
+        for line in receipt.lines:
+            line.unit_price = to_incl_vat(line.unit_price, line.vat_code)
+            line.line_total = to_incl_vat(line.line_total, line.vat_code)
+            line.discount = to_incl_vat(line.discount, line.vat_code)
+    return receipt
