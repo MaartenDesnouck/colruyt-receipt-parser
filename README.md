@@ -1,5 +1,7 @@
 # colruyt-receipt-parser
 
+![Colruyt](colruyt-logo.svg)
+
 Parse Colruyt (Belgium) supermarket receipts into structured, reconciled
 line items: article number, description, quantity, unit price, discounts,
 deposits (leeggoed) and the payment split (Bancontact / Edenred /
