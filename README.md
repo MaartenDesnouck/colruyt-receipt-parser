@@ -5,11 +5,19 @@ line items: article number, description, quantity, unit price, discounts,
 deposits (leeggoed) and the payment split (Bancontact / Edenred /
 Sodexo-Pluxee meal vouchers).
 
+**Value:** turn years of Colruyt tickets into a clean dataset you can
+actually analyse: what you buy, what it really costs after promos,
+how prices move, and when bulk-buying in a promo pays off. Generic
+OCR or a naive PDF scrape gets the totals wrong on Colruyt's promo
+mechanics; this parser reconciles to the cent, so the analysis on
+top of it can be trusted.
+
 Built and battle-tested on roughly 200 real household receipts
-(2022-2026, paper tickets and digital PDFs). The text parser reconciles
-32 of 33 digital PDFs exactly; the one invoice-format receipt (prices
-excluding VAT) lands within 76 cents due to per-category VAT rounding feeding a personal
-price/promo tracking spreadsheet.
+(2022-2026, paper tickets and digital PDFs), feeding a personal
+price/promo tracking spreadsheet. Regular tickets reconcile exactly.
+
+**Not supported: invoices.** Invoice-format receipts (facturen) do
+not work; only regular checkout tickets are supported.
 
 ## Why this exists
 
@@ -26,8 +34,6 @@ Colruyt receipts look simple and are not. The quirks this parser encodes:
 - **Deposits (leeggoed)** go both ways.
 - **Duplicates**: check date + time + payable amount. Digital PDF
   filenames use UTC, paper tickets local time (CEST = UTC+2).
-- **Invoice-format receipts** print prices excluding VAT; convert per
-  VAT code (A = 6%, C = 21%).
 
 Every parsed receipt is validated: line nets + deposits must equal the
 amount payable within 2 cents, or it is flagged instead of silently
