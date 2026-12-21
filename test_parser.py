@@ -56,3 +56,51 @@ def test_parse_full_receipt_text():
     assert carrots.unit == "kg" and carrots.quantity == 0.5
     special_k = r.lines[1]
     assert special_k.discount == 2.74
+
+# --- Extra synthetic samples (no real receipt data) ---
+
+SAMPLE_EDENRED = """
+Zaterdag   07/02/2026 09:15
+CADI GENT
+A     1001 melk 1L                                                                                      6    1,10            6,60
+A     1002 brood                                                                                        2    2,50            5,00
+C     1003 toiletpapier                                                                                  1    8,00            8,00
+                  Totale korting met Xtra: € 0,00
+FOOD INC                                     TOTAAL GOEDEREN        TOT.LEEGGOED           TE BETALEN
+                        € 11,60                         € 19,60              € 0,00                                        € 19,60
+                                                                    EMCHE EDENRED                          €                   11,60
+                                                                    BANCONTACT                                     €                    8,00
+"""
+
+def test_edenred_bancontact_split():
+    r = parse_receipt_text(SAMPLE_EDENRED)
+    assert r.payments == {"edenred": 11.60, "bancontact": 8.00}
+    assert sum(r.payments.values()) == r.payable == 19.60
+    assert len(r.lines) == 3 and r.reconciles()
+
+SAMPLE_PLAIN_KORTING = """
+Dinsdag   10/03/2026 18:40
+CADI GENT
+A     2001 kaas                                                                                         1   10,00           10,00
+                 KORTING 20%                    -2,00
+A     2002 appels                                                                                        1,000kg 3,00            3,00
+FOOD INC                                     TOTAAL GOEDEREN        TOT.LEEGGOED           TE BETALEN
+                        € 11,00                         € 13,00              € 0,00                                        € 11,00
+                                                                    BANCONTACT                                     €                   11,00
+"""
+
+def test_plain_korting_and_weight():
+    r = parse_receipt_text(SAMPLE_PLAIN_KORTING)
+    assert r.lines[0].discount == 2.00 and r.lines[0].net == 8.00
+    assert r.lines[1].unit == "kg" and r.lines[1].quantity == 1.0
+    assert r.reconciles()
+
+def test_no_discount_receipt():
+    r = Receipt("2026-01-01", "09:00", "CADI GENT", goods_total=5.0, payable=5.0)
+    r.lines = [Line("A", "1", "Item", 1, "pcs", 5.0, 5.0)]
+    assert r.discount_total == 0.0 and r.reconciles()
+
+def test_deposits_both_ways():
+    r = Receipt("2026-01-01", "09:00", "CADI GENT", goods_total=10.0, payable=9.70, deposits=-0.30)
+    r.lines = [Line("A", "1", "Item", 1, "pcs", 10.0, 10.0)]
+    assert r.reconciles()
