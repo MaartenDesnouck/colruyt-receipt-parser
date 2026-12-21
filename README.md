@@ -40,11 +40,24 @@ accepted.
 from parser import parse_receipt_text
 
 # Text layer of a digital receipt, e.g. `pdftotext -layout receipt.pdf -`
-receipt = parse_receipt_text(open("receipt.txt").read())
+text = """
+Maandag   05/01/2026 10:23
+CADI GENT
+A     29628 wortelen          0,500kg 1,09            0,55
+A     15032 SPECIAL K 750g          2    5,48         10,96
+                 Korting bon    B100733           25%                    -2,74
+FOOD INC  TOTAAL GOEDEREN  TOT.LEEGGOED  TE BETALEN
+          € 8,77           € 11,51        € 0,00        € 8,77
+          BANCONTACT                                     € 8,77
+"""
+receipt = parse_receipt_text(text)
 assert receipt.reconciles()
 print(receipt.date, receipt.payable, receipt.payments)
 for line in receipt.lines:
     print(line.article, line.description, line.quantity, line.net)
+# 2026-01-05 8.77 {'bancontact': 8.77}
+# 29628 wortelen 0.5 0.55
+# 15032 SPECIAL K 750g 2 8.22
 ```
 
 Run the tests with `python -m pytest`.
