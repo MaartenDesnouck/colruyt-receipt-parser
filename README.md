@@ -7,13 +7,6 @@ line items: article number, description, quantity, unit price, discounts,
 deposits (leeggoed) and the payment split (Bancontact / Edenred /
 Sodexo-Pluxee meal vouchers).
 
-**Value:** turn years of Colruyt tickets into a clean dataset you can
-actually analyse: what you buy, what it really costs after promos,
-how prices move, and when bulk-buying in a promo pays off. Generic
-OCR or a naive PDF scrape gets the totals wrong on Colruyt's promo
-mechanics; this parser reconciles to the cent, so the analysis on
-top of it can be trusted.
-
 Built and battle-tested on roughly 200 real household receipts
 (2022-2026, paper tickets and digital PDFs), feeding a personal
 price/promo tracking spreadsheet. Regular tickets reconcile exactly.
